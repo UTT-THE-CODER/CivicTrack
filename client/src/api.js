@@ -16,10 +16,9 @@ api.interceptors.response.use(
       localStorage.removeItem('civictrack_token')
       localStorage.removeItem('civictrack_user')
       window.dispatchEvent(new CustomEvent('civictrack:unauthorized'))
-      const destination = `${window.location.pathname}${window.location.search}`
       if (window.location.pathname !== '/login') {
+        const destination = `${window.location.pathname}${window.location.search}`
         sessionStorage.setItem('civictrack_return_to', destination)
-        window.location.assign('/login')
       }
     }
     return Promise.reject(error)

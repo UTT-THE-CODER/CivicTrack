@@ -37,14 +37,29 @@ export async function validateUploadedImage(file) {
     removeUploadedImage(file);
     throw new HttpError(400, 'Only JPG, PNG, and WebP images are allowed');
   }
-  const header = await fs.promises.readFile(file.path);
-  const jpeg = header.length >= 3 && header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff;
+  const handle = await fs.promises.open(file.path, 'r');
+  const stat = await handle.stat();
+  if (stat.size < 12) {
+    await handle.close();
+    removeUploadedImage(file);
+    throw new HttpError(400, 'The uploaded file is not a valid JPG, PNG, or WebP image');
+  }
+  const header = Buffer.alloc(12);
+  const tail = Buffer.alloc(12);
+  await handle.read(header, 0, header.length, 0);
+  await handle.read(tail, 0, tail.length, Math.max(0, stat.size - tail.length));
+  await handle.close();
+  const jpeg = header.length >= 3 && header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff &&
+    tail.length >= 2 && tail[tail.length - 2] === 0xff && tail[tail.length - 1] === 0xd9;
   const png = header.length >= 8 &&
     header[0] === 0x89 && header[1] === 0x50 && header[2] === 0x4e && header[3] === 0x47 &&
-    header[4] === 0x0d && header[5] === 0x0a && header[6] === 0x1a && header[7] === 0x0a;
+    header[4] === 0x0d && header[5] === 0x0a && header[6] === 0x1a && header[7] === 0x0a &&
+    tail.subarray(4, 8).toString('ascii') === 'IEND';
   const webp = header.length >= 12 &&
     header.subarray(0, 4).toString('ascii') === 'RIFF' &&
-    header.subarray(8, 12).toString('ascii') === 'WEBP';
+    header.subarray(8, 12).toString('ascii') === 'WEBP' &&
+    stat.size >= 12 &&
+    stat.size - 8 >= header.readUInt32LE(4);
   if (!jpeg && !png && !webp) {
     removeUploadedImage(file);
     throw new HttpError(400, 'The uploaded file is not a valid JPG, PNG, or WebP image');
