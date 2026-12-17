@@ -6,4 +6,5 @@ export const loginRateLimit = rateLimit({
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   message: { message: 'Too many login attempts. Please try again later.' },
+  skipSuccessfulRequests: true,
 });
