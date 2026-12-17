@@ -4,11 +4,31 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { HttpError } from './error.js';
 
-const uploadDir = path.resolve('uploads');
-fs.mkdirSync(uploadDir, { recursive: true });
+export const uploadDirectory = process.env.VERCEL
+  ? '/tmp/civictrack-uploads'
+  : path.resolve('uploads');
+
+let uploadDirectoryError = null;
+try {
+  fs.mkdirSync(uploadDirectory, { recursive: true });
+} catch (error) {
+  uploadDirectoryError = error;
+  console.error(`Unable to initialize upload directory: ${error.message}`);
+}
+
 const ext = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
 const storage = multer.diskStorage({
-  destination: uploadDir,
+  destination: (_req, _file, callback) => {
+    if (uploadDirectoryError) {
+      return callback(new HttpError(500, 'Upload storage is temporarily unavailable'));
+    }
+    try {
+      fs.mkdirSync(uploadDirectory, { recursive: true });
+      callback(null, uploadDirectory);
+    } catch (error) {
+      callback(new HttpError(500, 'Upload storage is temporarily unavailable'));
+    }
+  },
   filename: (_req, file, callback) => {
     const extension = ext[file.mimetype] || '.bin';
     callback(null, `${crypto.randomBytes(16).toString('hex')}${extension}`);
