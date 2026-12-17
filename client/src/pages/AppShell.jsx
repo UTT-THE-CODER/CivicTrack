@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useNavigate, useParams } from 'react-router-dom'
-import { MapContainer, Marker, Popup, TileLayer, useMapEvents } from 'react-leaflet'
+import { MapContainer, Marker, Popup, TileLayer, useMap, useMapEvents } from 'react-leaflet'
 import L from 'leaflet'
 import { AlertCircle, Bell, ChevronRight, ClipboardList, LayoutDashboard, LogOut, MapPin, Menu, Moon, Plus, Search, Sun, ThumbsUp, UserRound, X } from 'lucide-react'
 import { api, SERVER_URL } from '../api'
@@ -33,6 +33,11 @@ function AuthProvider({ children }) {
     localStorage.removeItem('civictrack_user')
     setUser(null)
   }
+  useEffect(() => {
+    const handleUnauthorized = () => setUser(null)
+    window.addEventListener('civictrack:unauthorized', handleUnauthorized)
+    return () => window.removeEventListener('civictrack:unauthorized', handleUnauthorized)
+  }, [])
   return <AuthContext.Provider value={{ user, login, logout }}>{children}</AuthContext.Provider>
 }
 const useAuth = () => useContext(AuthContext)
@@ -90,7 +95,10 @@ function AuthPage({ register = false }) {
     event.preventDefault(); setBusy(true); setError('')
     try {
       const { data } = await api.post(register ? '/auth/register' : '/auth/login', register ? form : { email: form.email, password: form.password })
-      login(data); navigate(data.user.role === 'authority' ? '/authority' : '/dashboard')
+      login(data)
+      const destination = sessionStorage.getItem('civictrack_return_to')
+      sessionStorage.removeItem('civictrack_return_to')
+      navigate(destination && destination !== '/login' ? destination : (data.user.role === 'authority' ? '/authority' : '/dashboard'))
     } catch (err) { setError(err.response?.data?.message || 'Unable to continue') } finally { setBusy(false) }
   }
   return <div className="grid min-h-screen lg:grid-cols-[1fr_480px]">
@@ -101,6 +109,7 @@ function AuthPage({ register = false }) {
 
 function IssueCard({ issue, onVote }) {
   const navigate = useNavigate()
+  const { user } = useAuth()
   const image = issue.image_url ? `${SERVER_URL}${issue.image_url}` : null
   return (
     <article className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:border-white/10 dark:bg-[#17211c]">
@@ -109,7 +118,7 @@ function IssueCard({ issue, onVote }) {
         <div className="mb-3 flex items-start justify-between gap-3"><StatusBadge status={issue.status} /><span className="text-xs text-slate-400">{new Date(issue.created_at).toLocaleDateString()}</span></div>
         <button onClick={() => navigate(`/issues/${issue.id}`)} className="text-left"><h3 className="text-lg font-bold leading-snug">{issue.title}</h3></button>
         <p className="mt-2 line-clamp-2 text-sm leading-6 text-slate-500 dark:text-slate-400">{issue.description}</p>
-        <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-4 dark:border-white/10"><span className="flex max-w-[65%] items-center gap-1 truncate text-xs text-slate-500"><MapPin size={14} />{issue.address || 'Location provided'}</span><button onClick={() => onVote(issue)} className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold ${issue.has_voted ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600 dark:bg-white/5 dark:text-slate-300'}`}><ThumbsUp size={14} />{issue.vote_count || 0}</button></div>
+        <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-4 dark:border-white/10"><span className="flex max-w-[65%] items-center gap-1 truncate text-xs text-slate-500"><MapPin size={14} />{issue.address || 'Location provided'}</span>{user?.role === 'citizen' && <button onClick={() => onVote(issue)} className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold ${issue.has_voted ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600 dark:bg-white/5 dark:text-slate-300'}`}><ThumbsUp size={14} />{issue.vote_count || 0}</button>}</div>
       </div>
     </article>
   )
@@ -127,6 +136,10 @@ function Empty({ text }) {
   return <div className="col-span-full rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500 dark:border-white/10">{text}</div>
 }
 
+function ErrorState({ message, retry }) {
+  return <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-center dark:border-red-900 dark:bg-red-950/30"><p className="text-sm font-semibold text-red-700 dark:text-red-300">{message}</p>{retry && <button onClick={retry} className="mt-4 rounded-lg bg-red-700 px-4 py-2 text-sm font-bold text-white">Try again</button>}</div>
+}
+
 function StatCard({ label, value, accent = 'emerald' }) {
   const colors = { emerald: 'bg-emerald-100 text-emerald-700', sky: 'bg-sky-100 text-sky-700', amber: 'bg-amber-100 text-amber-700', violet: 'bg-violet-100 text-violet-700' }
   return <div className="rounded-2xl border border-slate-200/80 bg-white p-5 dark:border-white/10 dark:bg-[#17211c]"><div className={`mb-4 grid h-10 w-10 place-items-center rounded-xl ${colors[accent]}`}><ClipboardList size={20} /></div><p className="text-3xl font-bold">{value ?? 0}</p><p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{label}</p></div>
@@ -136,8 +149,11 @@ function Dashboard() {
   const [issues, setIssues] = useState([])
   const [loading, setLoading] = useState(true)
   const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
   const load = async () => {
-    try { const { data } = await api.get('/issues?mine=true'); setIssues(data.issues) } catch (error) { setMessage(error.response?.data?.message || 'Unable to load reports') } finally { setLoading(false) }
+    setLoading(true)
+    setError('')
+    try { const { data } = await api.get('/issues?mine=true'); setIssues(data.issues) } catch (error) { setError(error.response?.data?.message || 'Unable to load reports') } finally { setLoading(false) }
   }
   useEffect(() => { load() }, [])
   const vote = async (issue) => {
@@ -146,7 +162,7 @@ function Dashboard() {
   useEffect(() => { if (message) { const timer = setTimeout(() => setMessage(''), 3000); return () => clearTimeout(timer) } }, [message])
   const count = (status) => issues.filter((issue) => issue.status === status).length
   return <Shell><PageTitle title="Citizen dashboard" subtitle="Monitor your reports and community activity" action={<NavLink to="/report" className="hidden items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white sm:flex"><Plus size={17} />Report issue</NavLink>} />
-    {loading ? <Loading /> : <>
+    {loading ? <Loading /> : error ? <ErrorState message={error} retry={load} /> : <>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4"><StatCard label="Total reports" value={issues.length} /><StatCard label="Pending" value={count('Submitted') + count('Under Review')} accent="amber" /><StatCard label="In progress" value={count('In Progress')} accent="violet" /><StatCard label="Resolved" value={count('Resolved')} accent="sky" /></div>
       <div className="mt-7"><div className="mb-4 flex items-center justify-between"><h2 className="text-lg font-bold">Recent reports</h2><NavLink to="/my-reports" className="flex items-center text-sm font-bold text-emerald-700">View all<ChevronRight size={16} /></NavLink></div><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{issues.slice(0, 6).map((issue) => <IssueCard key={issue.id} issue={issue} onVote={vote} />)}{issues.length === 0 && <Empty text="You have not submitted any reports yet." />}</div></div>
     </>}
@@ -160,7 +176,23 @@ function IssueMap({ issues = [], position, onPosition }) {
     useMapEvents({ click(event) { onPosition?.({ lat: event.latlng.lat, lng: event.latlng.lng }) } })
     return null
   }
-  return <MapContainer center={center} zoom={position ? 14 : 5} className="h-full min-h-[280px] rounded-2xl"><TileLayer attribution='&copy; OpenStreetMap' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" /><ClickHandler />{position && <Marker position={[position.lat, position.lng]} icon={markerIcon} />} {issues.filter((issue) => issue.latitude && issue.longitude).map((issue) => <Marker key={issue.id} position={[issue.latitude, issue.longitude]} icon={markerIcon}><Popup><button onClick={() => window.location.assign(`/issues/${issue.id}`)} className="text-left"><b>{issue.title}</b><br /><StatusBadge status={issue.status} /></button></Popup></Marker>)}</MapContainer>
+  function FitMarkers() {
+    const map = useMap()
+    useEffect(() => {
+      const points = issues.filter((issue) => issue.latitude && issue.longitude).map((issue) => [Number(issue.latitude), Number(issue.longitude)])
+      if (points.length > 1) {
+        map.fitBounds(L.latLngBounds(points), { padding: [35, 35], maxZoom: 14 })
+      } else if (points.length === 1) {
+        map.setView(points[0], 14)
+      } else if (position) {
+        map.setView([position.lat, position.lng], 14)
+      } else {
+        map.setView([20.5937, 78.9629], 5)
+      }
+    }, [issues, position, map])
+    return null
+  }
+  return <MapContainer center={center} zoom={position ? 14 : 5} className="h-full min-h-[280px] rounded-2xl"><TileLayer attribution='&copy; OpenStreetMap' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" /><ClickHandler /><FitMarkers />{position && <Marker position={[position.lat, position.lng]} icon={markerIcon} />} {issues.filter((issue) => issue.latitude && issue.longitude).map((issue) => <Marker key={issue.id} position={[issue.latitude, issue.longitude]} icon={markerIcon}><Popup><button onClick={() => window.location.assign(`/issues/${issue.id}`)} className="text-left text-slate-900 hover:text-emerald-700 visited:text-slate-900"><b>{issue.title}</b><br /><span className="text-xs">{issue.category?.replace('_', ' ')}</span><br /><StatusBadge status={issue.status} /></button></Popup></Marker>)}</MapContainer>
 }
 
 function ReportIssue() {
@@ -191,19 +223,21 @@ function IssuesPage({ mine = false }) {
   const [status, setStatus] = useState('')
   const [category, setCategory] = useState('')
   const [search, setSearch] = useState('')
+  const [error, setError] = useState('')
   const load = async () => {
     setLoading(true)
+    setError('')
     const params = new URLSearchParams()
     if (status) params.set('status', status)
     if (category) params.set('category', category)
     if (search) params.set('search', search)
     if (mine) params.set('mine', 'true')
-    try { const { data } = await api.get(`/issues?${params}`); setIssues(data.issues) } finally { setLoading(false) }
+    try { const { data } = await api.get(`/issues?${params}`); setIssues(data.issues) } catch (error) { setError(error.response?.data?.message || 'Unable to load issues') } finally { setLoading(false) }
   }
   useEffect(() => { load() }, [status, category])
   useEffect(() => { const timer = setTimeout(load, 300); return () => clearTimeout(timer) }, [search])
   const vote = async (issue) => { await api.post(`/issues/${issue.id}/vote`); load() }
-  return <Shell><PageTitle title={mine ? 'My reports' : 'Explore issues'} subtitle={mine ? 'Track the progress of your submissions' : 'View and support issues in your community'} /><div className="mb-5 flex flex-col gap-3 sm:flex-row"><label className="relative flex-1"><Search className="absolute left-3 top-3 text-slate-400" size={18} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search reports..." className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 outline-none dark:border-white/10 dark:bg-[#17211c]" /></label><select value={status} onChange={(e) => setStatus(e.target.value)} className="h-11 rounded-xl border border-slate-200 bg-white px-3 dark:border-white/10 dark:bg-[#17211c]"><option value="">All statuses</option>{statuses.map((value) => <option key={value}>{value}</option>)}</select><select value={category} onChange={(e) => setCategory(e.target.value)} className="h-11 rounded-xl border border-slate-200 bg-white px-3 dark:border-white/10 dark:bg-[#17211c]"><option value="">All categories</option>{categories.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>{!mine && <div className="mb-5 h-80"><IssueMap issues={issues} /></div>}{loading ? <Loading /> : <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{issues.map((issue) => <IssueCard key={issue.id} issue={issue} onVote={vote} />)}{issues.length === 0 && <Empty text="No reports match these filters." />}</div>}</Shell>
+  return <Shell><PageTitle title={mine ? 'My reports' : 'Explore issues'} subtitle={mine ? 'Track the progress of your submissions' : 'View and support issues in your community'} /><div className="mb-5 flex flex-col gap-3 sm:flex-row"><label className="relative flex-1"><Search className="absolute left-3 top-3 text-slate-400" size={18} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search reports..." className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 outline-none dark:border-white/10 dark:bg-[#17211c]" /></label><select value={status} onChange={(e) => setStatus(e.target.value)} className="h-11 rounded-xl border border-slate-200 bg-white px-3 dark:border-white/10 dark:bg-[#17211c]"><option value="">All statuses</option>{statuses.map((value) => <option key={value}>{value}</option>)}</select><select value={category} onChange={(e) => setCategory(e.target.value)} className="h-11 rounded-xl border border-slate-200 bg-white px-3 dark:border-white/10 dark:bg-[#17211c]"><option value="">All categories</option>{categories.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>{!mine && <div className="mb-5 h-80"><IssueMap issues={issues} /></div>}{loading ? <Loading /> : error ? <ErrorState message={error} retry={load} /> : <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{issues.map((issue) => <IssueCard key={issue.id} issue={issue} onVote={vote} />)}{issues.length === 0 && <Empty text="No reports match these filters." />}</div>}</Shell>
 }
 
 function IssueDetails() {
@@ -213,23 +247,53 @@ function IssueDetails() {
   const [status, setStatus] = useState('')
   const [remarks, setRemarks] = useState('')
   const [message, setMessage] = useState('')
-  const load = async () => { const response = await api.get(`/issues/${id}`); setData(response.data); setStatus(response.data.issue.status) }
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const load = async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const response = await api.get(`/issues/${id}`)
+      setData(response.data)
+      setStatus(response.data.issue.status)
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || 'Unable to load issue details')
+    } finally {
+      setLoading(false)
+    }
+  }
   useEffect(() => { load() }, [id])
-  if (!data) return <Shell><Loading /></Shell>
+  if (loading) return <Shell><Loading /></Shell>
+  if (error) return <Shell><ErrorState message={error} retry={load} /></Shell>
+  if (!data) return <Shell><Empty text="Issue not found." /></Shell>
   const { issue, history } = data
   const update = async (event) => {
     event.preventDefault()
-    try { await api.patch(`/issues/${id}/status`, { status, remarks }); setRemarks(''); setMessage('Status updated'); load() } catch (error) { setMessage(error.response?.data?.message || 'Unable to update status') }
+    try {
+      const response = await api.patch(`/issues/${id}/status`, { status, remarks })
+      setRemarks('')
+      setMessage(response.data?.remarksSaved ? 'Remarks and status saved' : 'Status updated')
+      load()
+    } catch (updateError) { setMessage(updateError.response?.data?.message || 'Unable to update status') }
   }
   const vote = async () => { await api.post(`/issues/${id}/vote`); load() }
   const image = issue.image_url ? `${SERVER_URL}${issue.image_url}` : null
-  return <Shell><PageTitle title={issue.title} subtitle={`Submitted ${new Date(issue.created_at).toLocaleString()} by ${issue.reporter_name}`} /><div className="grid gap-6 lg:grid-cols-[1.25fr_.75fr]"><div className="space-y-5"><div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-[#17211c]">{image && <img src={image} alt="" className="max-h-[380px] w-full object-cover" />}<div className="p-5 sm:p-6"><div className="mb-4 flex items-center justify-between"><StatusBadge status={issue.status} /><button onClick={vote} className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold ${issue.has_voted ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 dark:bg-white/5'}`}><ThumbsUp size={16} />{issue.vote_count || 0} votes</button></div><p className="leading-7 text-slate-600 dark:text-slate-300">{issue.description}</p><p className="mt-5 flex items-center gap-2 text-sm text-slate-500"><MapPin size={16} />{issue.address || 'Coordinates available on map'}</p></div></div><div className="rounded-2xl border border-slate-200/80 bg-white p-5 dark:border-white/10 dark:bg-[#17211c]"><h2 className="mb-5 font-bold">Status history</h2><div className="space-y-4">{history.map((item, index) => <div key={`${item.created_at}-${index}`} className="flex gap-3"><span className="mt-1 h-3 w-3 shrink-0 rounded-full bg-emerald-500" /><div><p className="text-sm font-bold">{item.new_status}</p><p className="mt-1 text-xs text-slate-500">{item.remarks || 'Status updated'} · {new Date(item.created_at).toLocaleString()}</p></div></div>)}</div></div></div><aside className="space-y-5"><div className="h-[300px] overflow-hidden rounded-2xl border border-slate-200/80 dark:border-white/10"><IssueMap position={{ lat: Number(issue.latitude), lng: Number(issue.longitude) }} /></div>{user?.role === 'authority' && <form onSubmit={update} className="rounded-2xl border border-slate-200/80 bg-white p-5 dark:border-white/10 dark:bg-[#17211c]"><h2 className="mb-4 font-bold">Update status</h2><label className="block text-sm font-semibold">Status<select value={status} onChange={(e) => setStatus(e.target.value)} className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 dark:border-white/10 dark:bg-[#17211c]">{statuses.map((value) => <option key={value}>{value}</option>)}</select></label><label className="mt-4 block text-sm font-semibold">Remarks<textarea value={remarks} onChange={(e) => setRemarks(e.target.value)} rows={4} className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2 dark:border-white/10 dark:bg-white/5" /></label><button className="mt-4 h-11 w-full rounded-xl bg-emerald-600 font-bold text-white">Save update</button></form>}</aside></div>{message && <div className="fixed bottom-5 right-5 z-[9999] rounded-xl bg-[#17372b] px-4 py-3 text-sm font-semibold text-white">{message}</div>}</Shell>
+  return <Shell><PageTitle title={issue.title} subtitle={`Submitted ${new Date(issue.created_at).toLocaleString()} by ${issue.reporter_name}`} /><div className="grid gap-6 lg:grid-cols-[1.25fr_.75fr]"><div className="space-y-5"><div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-[#17211c]">{image && <img src={image} alt="" className="max-h-[380px] w-full object-cover" />}<div className="p-5 sm:p-6"><div className="mb-4 flex items-center justify-between"><StatusBadge status={issue.status} />{user?.role === 'citizen' && <button onClick={vote} className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold ${issue.has_voted ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 dark:bg-white/5'}`}><ThumbsUp size={16} />{issue.vote_count || 0} votes</button>}</div><p className="leading-7 text-slate-600 dark:text-slate-300">{issue.description}</p><p className="mt-5 flex items-center gap-2 text-sm text-slate-500"><MapPin size={16} />{issue.address || 'Coordinates available on map'}</p></div></div><div className="rounded-2xl border border-slate-200/80 bg-white p-5 dark:border-white/10 dark:bg-[#17211c]"><h2 className="mb-5 font-bold">Status history</h2><div className="space-y-4">{history.map((item, index) => <div key={`${item.created_at}-${index}`} className="flex gap-3"><span className="mt-1 h-3 w-3 shrink-0 rounded-full bg-emerald-500" /><div><p className="text-sm font-bold">{item.new_status}</p><p className="mt-1 text-xs text-slate-500">{item.remarks || 'Status updated'} · {new Date(item.created_at).toLocaleString()}</p></div></div>)}</div></div></div><aside className="space-y-5"><div className="h-[300px] overflow-hidden rounded-2xl border border-slate-200/80 dark:border-white/10"><IssueMap position={{ lat: Number(issue.latitude), lng: Number(issue.longitude) }} /></div>{user?.role === 'authority' && <form onSubmit={update} className="rounded-2xl border border-slate-200/80 bg-white p-5 dark:border-white/10 dark:bg-[#17211c]"><h2 className="mb-4 font-bold">Update status</h2><label className="block text-sm font-semibold">Status<select value={status} onChange={(e) => setStatus(e.target.value)} className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 dark:border-white/10 dark:bg-[#17211c]">{statuses.map((value) => <option key={value}>{value}</option>)}</select></label><label className="mt-4 block text-sm font-semibold">Remarks<textarea value={remarks} onChange={(e) => setRemarks(e.target.value)} rows={4} className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2 dark:border-white/10 dark:bg-white/5" /></label><button className="mt-4 h-11 w-full rounded-xl bg-emerald-600 font-bold text-white">Save update</button></form>}</aside></div>{message && <div className="fixed bottom-5 right-5 z-[9999] rounded-xl bg-[#17372b] px-4 py-3 text-sm font-semibold text-white">{message}</div>}</Shell>
 }
 
 function AuthorityDashboard() {
   const [data, setData] = useState(null)
-  useEffect(() => { api.get('/admin/dashboard').then((response) => setData(response.data)).catch(() => { }) }, [])
-  if (!data) return <Shell><Loading /></Shell>
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const load = async () => {
+    setLoading(true)
+    setError('')
+    try { const response = await api.get('/admin/dashboard'); setData(response.data) } catch (requestError) { setError(requestError.response?.data?.message || 'Unable to load authority dashboard') } finally { setLoading(false) }
+  }
+  useEffect(() => { load() }, [])
+  if (loading) return <Shell><Loading /></Shell>
+  if (error) return <Shell><ErrorState message={error} retry={load} /></Shell>
+  if (!data) return <Shell><Empty text="No dashboard data is available." /></Shell>
   const stats = data.stats
   return <Shell><PageTitle title="Authority dashboard" subtitle="Review submissions and community response" /><div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">{[
     ['Total complaints', stats.total, 'emerald'], ['New submissions', stats.submitted, 'sky'], ['Under review', stats.under_review, 'amber'],
@@ -242,15 +306,17 @@ function AuthorityManage() {
   const [status, setStatus] = useState('')
   const [category, setCategory] = useState('')
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const load = async () => {
     setLoading(true)
+    setError('')
     const params = new URLSearchParams()
     if (status) params.set('status', status)
     if (category) params.set('category', category)
-    try { const { data } = await api.get(`/admin/issues?${params}`); setIssues(data.issues) } finally { setLoading(false) }
+    try { const { data } = await api.get(`/admin/issues?${params}`); setIssues(data.issues) } catch (requestError) { setError(requestError.response?.data?.message || 'Unable to load issues') } finally { setLoading(false) }
   }
   useEffect(() => { load() }, [status, category])
-  return <Shell><PageTitle title="Manage issues" subtitle="Filter and update civic reports" /><div className="mb-5 flex flex-col gap-3 sm:flex-row"><select value={status} onChange={(e) => setStatus(e.target.value)} className="h-11 rounded-xl border border-slate-200 bg-white px-3 dark:border-white/10 dark:bg-[#17211c]"><option value="">All statuses</option>{statuses.map((value) => <option key={value}>{value}</option>)}</select><select value={category} onChange={(e) => setCategory(e.target.value)} className="h-11 rounded-xl border border-slate-200 bg-white px-3 dark:border-white/10 dark:bg-[#17211c]"><option value="">All categories</option>{categories.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>{loading ? <Loading /> : <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-[#17211c]"><div className="divide-y divide-slate-100 dark:divide-white/10">{issues.map((issue) => <NavLink key={issue.id} to={`/issues/${issue.id}`} className="flex items-center justify-between gap-4 p-5"><div><p className="font-bold">{issue.title}</p><p className="mt-1 text-xs text-slate-500">{issue.address || 'Location provided'} · {issue.vote_count || 0} votes</p></div><StatusBadge status={issue.status} /></NavLink>)}</div></div>}</Shell>
+  return <Shell><PageTitle title="Manage issues" subtitle="Filter and update civic reports" /><div className="mb-5 flex flex-col gap-3 sm:flex-row"><select value={status} onChange={(e) => setStatus(e.target.value)} className="h-11 rounded-xl border border-slate-200 bg-white px-3 dark:border-white/10 dark:bg-[#17211c]"><option value="">All statuses</option>{statuses.map((value) => <option key={value}>{value}</option>)}</select><select value={category} onChange={(e) => setCategory(e.target.value)} className="h-11 rounded-xl border border-slate-200 bg-white px-3 dark:border-white/10 dark:bg-[#17211c]"><option value="">All categories</option>{categories.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>{loading ? <Loading /> : error ? <ErrorState message={error} retry={load} /> : <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-[#17211c]"><div className="divide-y divide-slate-100 dark:divide-white/10">{issues.map((issue) => <NavLink key={issue.id} to={`/issues/${issue.id}`} className="flex items-center justify-between gap-4 p-5"><div><p className="font-bold">{issue.title}</p><p className="mt-1 text-xs text-slate-500">{issue.address || 'Location provided'} · {issue.vote_count || 0} votes</p></div><StatusBadge status={issue.status} /></NavLink>)}{issues.length === 0 && <Empty text="No issues match these filters." />}</div></div>}</Shell>
 }
 
 export default function AppShell() {

@@ -5,8 +5,11 @@ if (!ADMIN_EMAIL || !ADMIN_PASSWORD || ADMIN_PASSWORD.length < 8) {
   console.error('Set ADMIN_EMAIL and ADMIN_PASSWORD (8+ characters) in .env');
   process.exit(1);
 }
+const email = ADMIN_EMAIL.trim().toLowerCase();
+const passwordHash = await bcrypt.hash(ADMIN_PASSWORD, 12);
 const [r] = await pool.execute(
-  "INSERT IGNORE INTO users (name,email,password,role) VALUES (?,?,?,'authority')",
-  [ADMIN_NAME, ADMIN_EMAIL.trim().toLowerCase(), await bcrypt.hash(ADMIN_PASSWORD, 12)]);
-console.log(r.affectedRows ? 'Authority account created' : 'Email already exists; nothing changed');
+  `INSERT INTO users (name,email,password,role) VALUES (?,?,?, 'authority')
+   ON DUPLICATE KEY UPDATE name=VALUES(name), password=VALUES(password), role='authority'`,
+  [ADMIN_NAME, email, passwordHash]);
+console.log(r.affectedRows ? 'Authority account created or updated' : 'Authority account unchanged');
 await pool.end();

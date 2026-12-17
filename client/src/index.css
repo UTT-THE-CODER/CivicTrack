@@ -17,7 +17,12 @@ button, input, textarea, select { font: inherit; color: inherit; }
 input::placeholder, textarea::placeholder { color: #64748b; opacity: 1; }
 .dark input::placeholder, .dark textarea::placeholder { color: #94a3b8; }
 input, textarea, select { background-color: transparent; }
-a { color: inherit; }
+a { color: #047857; }
+a:hover { color: #059669; }
+a:visited { color: #047857; }
+.dark a { color: #34d399; }
+.dark a:hover { color: #6ee7b7; }
+.dark a:visited { color: #34d399; }
 h1, h2, h3, h4 { color: inherit; }
 main { color: inherit; }
 button { cursor: pointer; }

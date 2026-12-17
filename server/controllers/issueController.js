@@ -1,5 +1,6 @@
 import pool from '../config/db.js';
 import { HttpError } from '../middleware/error.js';
+import { removeUploadedImage, validateUploadedImage } from '../middleware/upload.js';
 
 const categories = new Set(['pothole', 'garbage', 'streetlight', 'water_leakage', 'drainage', 'other']);
 const statuses = ['Submitted', 'Under Review', 'In Progress', 'Resolved'];
@@ -26,30 +27,41 @@ export async function listIssues(req, res) {
   if (status && !statuses.includes(status)) throw new HttpError(400, 'Invalid status');
   if (category && !categories.has(category)) throw new HttpError(400, 'Invalid category');
   const mine = req.query.mine === 'true';
-  const where = issueWhere({ status, category, search, mine, userId: req.user.id });
+  const userId = req.user?.id;
+  const where = issueWhere({ status, category, search, mine, userId });
+  if (mine && !userId) throw new HttpError(401, 'Please log in again');
   const [issues] = await pool.execute(
     `SELECT i.*, u.name AS reporter_name,
       (SELECT COUNT(*) FROM issue_votes v WHERE v.issue_id = i.id) AS vote_count,
       EXISTS(SELECT 1 FROM issue_votes v WHERE v.issue_id = i.id AND v.user_id = ?) AS has_voted
      FROM issues i JOIN users u ON u.id = i.user_id${where.sql}
      ORDER BY i.created_at DESC`,
-    [req.user.id, ...where.params]
+    [userId || 0, ...where.params]
   );
   res.json({ issues });
 }
 
 export async function createIssue(req, res) {
+  const failValidation = (message) => {
+    removeUploadedImage(req.file);
+    throw new HttpError(400, message);
+  };
   const title = str(req.body?.title);
   const description = str(req.body?.description);
   const category = str(req.body?.category);
   const address = str(req.body?.address);
   const latitude = Number(req.body?.latitude);
   const longitude = Number(req.body?.longitude);
-  if (title.length < 5 || title.length > 150) throw new HttpError(400, 'Title must be 5–150 characters');
-  if (description.length < 10 || description.length > 3000) throw new HttpError(400, 'Description must be 10–3000 characters');
-  if (!categories.has(category)) throw new HttpError(400, 'Invalid category');
-  if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) throw new HttpError(400, 'Valid latitude is required');
-  if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) throw new HttpError(400, 'Valid longitude is required');
+  if (title.length < 5 || title.length > 150) failValidation('Title must be 5–150 characters');
+  if (description.length < 10 || description.length > 3000) failValidation('Description must be 10–3000 characters');
+  if (!categories.has(category)) failValidation('Invalid category');
+  if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) failValidation('Valid latitude is required');
+  if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) failValidation('Valid longitude is required');
+  try {
+    await validateUploadedImage(req.file);
+  } catch (error) {
+    throw error;
+  }
   const imageUrl = req.file ? `/uploads/${req.file.filename}` : null;
   const connection = await pool.getConnection();
   try {
@@ -68,6 +80,7 @@ export async function createIssue(req, res) {
     res.status(201).json({ id: result.insertId });
   } catch (error) {
     await connection.rollback();
+    removeUploadedImage(req.file);
     throw error;
   } finally {
     connection.release();
@@ -82,7 +95,7 @@ export async function getIssue(req, res) {
       (SELECT COUNT(*) FROM issue_votes v WHERE v.issue_id = i.id) AS vote_count,
       EXISTS(SELECT 1 FROM issue_votes v WHERE v.issue_id = i.id AND v.user_id = ?) AS has_voted
      FROM issues i JOIN users u ON u.id = i.user_id WHERE i.id = ?`,
-    [req.user.id, issueId]
+    [req.user?.id || 0, issueId]
   );
   if (!issue) throw new HttpError(404, 'Issue not found');
   const [history] = await pool.execute(
@@ -121,8 +134,11 @@ export async function updateIssueStatus(req, res) {
     await connection.beginTransaction();
     const [[issue]] = await connection.execute('SELECT status FROM issues WHERE id = ? FOR UPDATE', [issueId]);
     if (!issue) throw new HttpError(404, 'Issue not found');
-    if (issue.status !== status) {
+    const statusChanged = issue.status !== status;
+    if (statusChanged) {
       await connection.execute('UPDATE issues SET status = ? WHERE id = ?', [status, issueId]);
+    }
+    if (statusChanged || remarks) {
       await connection.execute(
         `INSERT INTO issue_updates (issue_id,authority_id,old_status,new_status,remarks)
          VALUES (?,?,?,?,?)`,
@@ -130,7 +146,7 @@ export async function updateIssueStatus(req, res) {
       );
     }
     await connection.commit();
-    res.json({ status });
+    res.json({ status, remarksSaved: Boolean(remarks), statusChanged: statusChanged });
   } catch (error) {
     await connection.rollback();
     throw error;

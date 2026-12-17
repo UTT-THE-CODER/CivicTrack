@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
-export function requireAuth(req, res, next) {
+import pool from '../config/db.js';
+export async function requireAuth(req, res, next) {
   const [scheme, token] = (req.headers.authorization || '').split(' ');
   try {
     if (scheme !== 'Bearer') throw new Error();
@@ -7,7 +8,17 @@ export function requireAuth(req, res, next) {
   } catch {
     return res.status(401).json({ message: 'Please log in again' });
   }
-  next();
+  try {
+    const [[user]] = await pool.execute(
+      'SELECT id, role FROM users WHERE id = ?',
+      [req.user.id]
+    );
+    if (!user) return res.status(401).json({ message: 'Please log in again' });
+    req.user.role = user.role;
+    next();
+  } catch (error) {
+    next(error);
+  }
 }
 export const requireRole = (role) => (req, res, next) =>
   req.user.role === role ? next() : res.status(403).json({ message: 'Access denied' });
