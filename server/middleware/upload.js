@@ -5,12 +5,12 @@ import { HttpError } from './error.js';
 
 const uploadDir = path.resolve('uploads');
 fs.mkdirSync(uploadDir, { recursive: true });
-
+const ext = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
 const storage = multer.diskStorage({
   destination: uploadDir,
   filename: (_req, file, callback) => {
     const suffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
-    callback(null, `${suffix}${path.extname(file.originalname).toLowerCase()}`);
+    callback(null, `${suffix}${ext[file.mimetype]}`);
   }
 });
 
