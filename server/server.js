@@ -7,6 +7,7 @@ if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET is missing');
 const app = express();
 app.use(cors({ origin: process.env.CLIENT_URL }));
 app.use(express.json({ limit: '20kb' }));
+app.use('/uploads', express.static('uploads'));
 app.use('/api', routes);
 app.use((req, res) => res.status(404).json({ message: 'Not found' }));
 app.use(errorHandler);

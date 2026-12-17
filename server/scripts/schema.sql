@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS issues (
 CREATE TABLE IF NOT EXISTS issue_updates (
   id INT AUTO_INCREMENT PRIMARY KEY,
   issue_id INT NOT NULL,
-  authority_id INT NOT NULL,
+  authority_id INT NULL,
   old_status ENUM('Submitted','Under Review','In Progress','Resolved') NOT NULL,
   new_status ENUM('Submitted','Under Review','In Progress','Resolved') NOT NULL,
   remarks TEXT,
@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS issue_updates (
   FOREIGN KEY (issue_id) REFERENCES issues(id) ON DELETE CASCADE,
   FOREIGN KEY (authority_id) REFERENCES users(id)
 );
+ALTER TABLE issue_updates MODIFY authority_id INT NULL;
 CREATE TABLE IF NOT EXISTS issue_votes (
   id INT AUTO_INCREMENT PRIMARY KEY,
   issue_id INT NOT NULL,

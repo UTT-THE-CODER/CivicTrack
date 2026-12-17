@@ -1,0 +1,24 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: #17231e;
+  background: #f4f7f5;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+:root.dark { color: #edf4f1; background: #101713; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; min-height: 100vh; }
+body { color: #17231e; }
+.dark body { color: #edf4f1; }
+button, input, textarea, select { font: inherit; color: inherit; }
+input::placeholder, textarea::placeholder { color: #64748b; opacity: 1; }
+.dark input::placeholder, .dark textarea::placeholder { color: #94a3b8; }
+input, textarea, select { background-color: transparent; }
+a { color: inherit; }
+h1, h2, h3, h4 { color: inherit; }
+main { color: inherit; }
+button { cursor: pointer; }
+.leaflet-container { width: 100%; height: 100%; z-index: 0; }
