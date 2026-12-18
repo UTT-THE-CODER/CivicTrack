@@ -9,6 +9,13 @@ const str = (value) => typeof value === 'string' ? value.trim() : '';
 function issueWhere(filters) {
   const clauses = [];
   const params = [];
+  if (filters.includeDeleted) {
+    // Dedicated trash queries opt in explicitly.
+  } else if (filters.deletedOnly) {
+    clauses.push('i.deleted_at IS NOT NULL');
+  } else {
+    clauses.push('i.deleted_at IS NULL');
+  }
   if (filters.status) { clauses.push('i.status = ?'); params.push(filters.status); }
   if (filters.category) { clauses.push('i.category = ?'); params.push(filters.category); }
   if (filters.mine) { clauses.push('i.user_id = ?'); params.push(filters.userId); }
@@ -100,7 +107,7 @@ export async function getIssue(req, res) {
     `SELECT i.*, u.name AS reporter_name,
       (SELECT COUNT(*) FROM issue_votes v WHERE v.issue_id = i.id) AS vote_count,
       EXISTS(SELECT 1 FROM issue_votes v WHERE v.issue_id = i.id AND v.user_id = ?) AS has_voted
-     FROM issues i JOIN users u ON u.id = i.user_id WHERE i.id = ?`,
+     FROM issues i JOIN users u ON u.id = i.user_id WHERE i.id = ? AND i.deleted_at IS NULL`,
     [req.user?.id || 0, issueId]
   );
   if (!issue) throw new HttpError(404, 'Issue not found');
@@ -116,7 +123,7 @@ export async function getIssue(req, res) {
 export async function toggleVote(req, res) {
   const issueId = Number(req.params.id);
   if (!Number.isInteger(issueId)) throw new HttpError(400, 'Invalid issue ID');
-  const [[issue]] = await pool.execute('SELECT id FROM issues WHERE id = ?', [issueId]);
+  const [[issue]] = await pool.execute('SELECT id FROM issues WHERE id = ? AND deleted_at IS NULL', [issueId]);
   if (!issue) throw new HttpError(404, 'Issue not found');
   try {
     await pool.execute('INSERT INTO issue_votes (issue_id,user_id) VALUES (?,?)', [issueId, req.user.id]);
@@ -138,7 +145,10 @@ export async function updateIssueStatus(req, res) {
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
-    const [[issue]] = await connection.execute('SELECT status FROM issues WHERE id = ? FOR UPDATE', [issueId]);
+    const [[issue]] = await connection.execute(
+      'SELECT status FROM issues WHERE id = ? AND deleted_at IS NULL FOR UPDATE',
+      [issueId]
+    );
     if (!issue) throw new HttpError(404, 'Issue not found');
     const statusChanged = issue.status !== status;
     if (statusChanged) {
@@ -170,11 +180,14 @@ export async function adminDashboard(_req, res) {
       SUM(status='In Progress') AS in_progress,
       SUM(status='Resolved') AS resolved,
       SUM(status IN ('Submitted','Under Review')) AS attention
-     FROM issues`
+     FROM issues
+     WHERE deleted_at IS NULL`
   );
   const [recent] = await pool.execute(
-    `SELECT i.*, u.name AS reporter_name FROM issues i
-     JOIN users u ON u.id=i.user_id ORDER BY i.created_at DESC LIMIT 8`
+    `SELECT i.*, u.name AS reporter_name     FROM issues i
+     JOIN users u ON u.id=i.user_id
+     WHERE i.deleted_at IS NULL
+     ORDER BY i.created_at DESC LIMIT 8`
   );
   res.json({ stats, recent });
 }
@@ -190,6 +203,72 @@ export async function adminIssues(req, res) {
       (SELECT COUNT(*) FROM issue_votes v WHERE v.issue_id=i.id) AS vote_count
      FROM issues i JOIN users u ON u.id=i.user_id${where.sql} ORDER BY i.created_at DESC`,
     where.params
+  );
+  res.json({ issues });
+}
+
+export async function softDeleteIssue(req, res) {
+  const issueId = Number(req.params.id);
+  if (!Number.isInteger(issueId) || issueId < 1) throw new HttpError(400, 'Invalid issue ID');
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [[issue]] = await connection.execute(
+      'SELECT id, deleted_at FROM issues WHERE id = ? FOR UPDATE',
+      [issueId]
+    );
+    if (!issue) throw new HttpError(404, 'Issue not found');
+    if (issue.deleted_at) throw new HttpError(409, 'Issue is already deleted');
+    await connection.execute(
+      'UPDATE issues SET deleted_at = CURRENT_TIMESTAMP, deleted_by = ? WHERE id = ?',
+      [req.user.id, issueId]
+    );
+    await connection.commit();
+    res.json({ id: issueId, deleted: true });
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
+
+export async function restoreIssue(req, res) {
+  const issueId = Number(req.params.id);
+  if (!Number.isInteger(issueId) || issueId < 1) throw new HttpError(400, 'Invalid issue ID');
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [[issue]] = await connection.execute(
+      'SELECT id, deleted_at FROM issues WHERE id = ? FOR UPDATE',
+      [issueId]
+    );
+    if (!issue) throw new HttpError(404, 'Issue not found');
+    if (!issue.deleted_at) throw new HttpError(409, 'Issue is not deleted');
+    await connection.execute(
+      'UPDATE issues SET deleted_at = NULL, deleted_by = NULL WHERE id = ?',
+      [issueId]
+    );
+    await connection.commit();
+    res.json({ id: issueId, restored: true });
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
+
+export async function listDeletedIssues(_req, res) {
+  const [issues] = await pool.execute(
+    `SELECT i.*, u.name AS reporter_name,
+      deleter.name AS deleted_by_name,
+      (SELECT COUNT(*) FROM issue_votes v WHERE v.issue_id = i.id) AS vote_count
+     FROM issues i
+     JOIN users u ON u.id = i.user_id
+     LEFT JOIN users deleter ON deleter.id = i.deleted_by
+     WHERE i.deleted_at IS NOT NULL
+     ORDER BY i.deleted_at DESC`
   );
   res.json({ issues });
 }

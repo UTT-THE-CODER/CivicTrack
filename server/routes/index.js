@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { register, login, me } from '../controllers/authController.js';
 import { requireAuth, requireRole, requireAnyRole, optionalAuth } from '../middleware/auth.js';
-import { listIssues, createIssue, getIssue, toggleVote, updateIssueStatus, adminDashboard, adminIssues } from '../controllers/issueController.js';
+import { listIssues, createIssue, getIssue, toggleVote, updateIssueStatus, adminDashboard, adminIssues, softDeleteIssue, restoreIssue, listDeletedIssues } from '../controllers/issueController.js';
 import { uploadIssueImage } from '../middleware/upload.js';
 import { loginRateLimit } from '../middleware/rateLimit.js';
 import { listUsers, updateUserRole } from '../controllers/adminController.js';
@@ -18,4 +18,7 @@ router.get('/admin/issues', requireAuth, requireAnyRole('authority', 'admin'), a
 router.patch('/issues/:id/status', requireAuth, requireAnyRole('authority', 'admin'), updateIssueStatus);
 router.get('/admin/users', requireAuth, requireRole('admin'), listUsers);
 router.patch('/admin/users/:id/role', requireAuth, requireRole('admin'), updateUserRole);
+router.delete('/admin/issues/:id', requireAuth, requireRole('admin'), softDeleteIssue);
+router.patch('/admin/issues/:id/restore', requireAuth, requireRole('admin'), restoreIssue);
+router.get('/admin/issues/deleted', requireAuth, requireRole('admin'), listDeletedIssues);
 export default router;

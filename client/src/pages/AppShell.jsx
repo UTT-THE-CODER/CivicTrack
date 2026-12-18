@@ -99,7 +99,7 @@ function Shell({ children }) {
   const authority = user?.role === 'authority'
   const admin = user?.role === 'admin'
   const links = admin
-    ? [['/admin', LayoutDashboard, 'Overview'], ['/admin/manage', ClipboardList, 'Manage Issues'], ['/admin/users', UserRound, 'Manage Authorities']]
+    ? [['/admin', LayoutDashboard, 'Overview'], ['/admin/manage', ClipboardList, 'Manage Issues'], ['/admin/trash', ClipboardList, 'Deleted Issues'], ['/admin/users', UserRound, 'Manage Authorities']]
     : authority
       ? [['/authority', LayoutDashboard, 'Overview'], ['/authority/manage', ClipboardList, 'Manage Issues']]
       : [['/dashboard', LayoutDashboard, 'Dashboard'], ['/explore', Search, 'Explore Issues'], ['/report', Plus, 'Report Issue'], ['/my-reports', ClipboardList, 'My Reports']]
@@ -363,11 +363,13 @@ function AuthorityDashboard() {
 }
 
 function AuthorityManage() {
+  const { user } = useAuth()
   const [issues, setIssues] = useState([])
   const [status, setStatus] = useState('')
   const [category, setCategory] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
   const load = async () => {
     setLoading(true)
     setError('')
@@ -377,7 +379,19 @@ function AuthorityManage() {
     try { const { data } = await api.get(`/admin/issues?${params}`); setIssues(data.issues) } catch (requestError) { setError(requestError.response?.data?.message || 'Unable to load issues') } finally { setLoading(false) }
   }
   useEffect(() => { load() }, [status, category])
-  return <Shell><PageTitle title="Manage issues" subtitle="Filter and update civic reports" /><div className="mb-5 flex flex-col gap-3 sm:flex-row"><select value={status} onChange={(e) => setStatus(e.target.value)} className="h-11 rounded-xl border border-slate-200 bg-white px-3 dark:border-white/10 dark:bg-[#17211c]"><option value="">All statuses</option>{statuses.map((value) => <option key={value}>{value}</option>)}</select><select value={category} onChange={(e) => setCategory(e.target.value)} className="h-11 rounded-xl border border-slate-200 bg-white px-3 dark:border-white/10 dark:bg-[#17211c]"><option value="">All categories</option>{categories.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>{loading ? <Loading /> : error ? <ErrorState message={error} retry={load} /> : <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-[#17211c]"><div className="divide-y divide-slate-100 dark:divide-white/10">{issues.map((issue) => <NavLink key={issue.id} to={`/issues/${issue.id}`} className="flex items-center justify-between gap-4 p-5"><div><p className="font-bold">{issue.title}</p><p className="mt-1 text-xs text-slate-500">{issue.address || 'Location provided'} · {issue.vote_count || 0} votes</p></div><StatusBadge status={issue.status} /></NavLink>)}{issues.length === 0 && <Empty text="No issues match these filters." />}</div></div>}</Shell>
+  const deleteIssue = async (issue) => {
+    if (!window.confirm(`Move "${issue.title}" to deleted issues?`)) return
+    setError('')
+    setMessage('')
+    try {
+      await api.delete(`/admin/issues/${issue.id}`)
+      setMessage('Issue moved to Deleted Issues')
+      load()
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || 'Unable to delete issue')
+    }
+  }
+  return <Shell><PageTitle title="Manage issues" subtitle="Filter and update civic reports" /><div className="mb-5 flex flex-col gap-3 sm:flex-row"><select value={status} onChange={(e) => setStatus(e.target.value)} className="h-11 rounded-xl border border-slate-200 bg-white px-3 dark:border-white/10 dark:bg-[#17211c]"><option value="">All statuses</option>{statuses.map((value) => <option key={value}>{value}</option>)}</select><select value={category} onChange={(e) => setCategory(e.target.value)} className="h-11 rounded-xl border border-slate-200 bg-white px-3 dark:border-white/10 dark:bg-[#17211c]"><option value="">All categories</option>{categories.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>{message && <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-semibold text-emerald-700">{message}</div>}{loading ? <Loading /> : error ? <ErrorState message={error} retry={load} /> : <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-[#17211c]"><div className="divide-y divide-slate-100 dark:divide-white/10">{issues.map((issue) => <div key={issue.id} className="flex items-center justify-between gap-4 p-5"><NavLink to={`/issues/${issue.id}`} className="min-w-0 flex-1"><p className="font-bold">{issue.title}</p><p className="mt-1 text-xs text-slate-500">{issue.address || 'Location provided'} · {issue.vote_count || 0} votes</p></NavLink><div className="flex items-center gap-2"><StatusBadge status={issue.status} />{user?.role === 'admin' && <button onClick={() => deleteIssue(issue)} className="rounded-lg border border-red-300 px-3 py-2 text-xs font-bold text-red-700">Delete</button>}</div></div>)}{issues.length === 0 && <Empty text="No issues match these filters." />}</div></div>}</Shell>
 }
 
 function AdminDashboard() {
@@ -432,6 +446,32 @@ function ManageAuthorities() {
   return <Shell><PageTitle title="Manage Authorities" subtitle="Promote citizens and revoke authority access" /><div className="mb-5 flex flex-col gap-3 sm:flex-row"><label className="relative flex-1"><Search className="absolute left-3 top-3 text-slate-400" size={18} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name or email..." className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 outline-none dark:border-white/10 dark:bg-[#17211c]" /></label><select value={role} onChange={(e) => setRole(e.target.value)} className="h-11 rounded-xl border border-slate-200 bg-white px-3 dark:border-white/10 dark:bg-[#17211c]"><option value="">All roles</option><option value="citizen">Citizen</option><option value="authority">Authority</option><option value="admin">Admin</option></select></div>{message && <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-semibold text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/30">{message}</div>}{loading ? <Loading /> : error ? <ErrorState message={error} retry={load} /> : <div className="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-[#17211c]"><table className="w-full min-w-[700px] text-left"><thead className="border-b border-slate-100 text-xs uppercase text-slate-500 dark:border-white/10"><tr><th className="px-5 py-4">Name</th><th className="px-5 py-4">Email</th><th className="px-5 py-4">Role</th><th className="px-5 py-4">Registered</th><th className="px-5 py-4 text-right">Action</th></tr></thead><tbody className="divide-y divide-slate-100 dark:divide-white/10">{users.map((target) => <tr key={target.id}><td className="px-5 py-4 font-semibold">{target.name}</td><td className="px-5 py-4 text-sm text-slate-500">{target.email}</td><td className="px-5 py-4"><RoleBadge role={target.role} /></td><td className="px-5 py-4 text-sm text-slate-500">{new Date(target.created_at).toLocaleDateString()}</td><td className="px-5 py-4 text-right">{target.role !== 'admin' && target.id !== user.id && (target.role === 'citizen' ? <button onClick={() => changeRole(target, 'authority')} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white">Promote to Authority</button> : <button onClick={() => changeRole(target, 'citizen')} className="rounded-lg border border-red-300 px-3 py-2 text-xs font-bold text-red-700">Revoke Authority</button>)}</td></tr>)}</tbody></table>{users.length === 0 && <Empty text="No users match these filters." />}</div>}</Shell>
 }
 
+function AdminTrash() {
+  const [issues, setIssues] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const load = async () => {
+    setLoading(true)
+    setError('')
+    try { const { data } = await api.get('/admin/issues/deleted'); setIssues(data.issues) } catch (requestError) { setError(requestError.response?.data?.message || 'Unable to load deleted issues') } finally { setLoading(false) }
+  }
+  useEffect(() => { load() }, [])
+  const restoreIssue = async (issue) => {
+    if (!window.confirm(`Restore "${issue.title}"?`)) return
+    setError('')
+    setMessage('')
+    try {
+      await api.patch(`/admin/issues/${issue.id}/restore`)
+      setMessage('Issue restored')
+      load()
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || 'Unable to restore issue')
+    }
+  }
+  return <Shell><PageTitle title="Deleted Issues" subtitle="Restore soft-deleted civic reports" />{message && <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-semibold text-emerald-700">{message}</div>}{loading ? <Loading /> : error ? <ErrorState message={error} retry={load} /> : <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-[#17211c]"><div className="divide-y divide-slate-100 dark:divide-white/10">{issues.map((issue) => <div key={issue.id} className="flex items-center justify-between gap-4 p-5"><div className="min-w-0"><p className="font-bold">{issue.title}</p><p className="mt-1 text-xs text-slate-500">Deleted {new Date(issue.deleted_at).toLocaleString()} by {issue.deleted_by_name || 'Admin'} · {issue.reporter_name}</p></div><div className="flex items-center gap-2"><StatusBadge status={issue.status} /><button onClick={() => restoreIssue(issue)} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white">Restore</button></div></div>)}{issues.length === 0 && <Empty text="The deleted issues list is empty." />}</div></div>}</Shell>
+}
+
 function RootRedirect() {
   const { user } = useAuth()
   if (!user) return <Navigate to="/login" replace />
@@ -454,6 +494,7 @@ export default function AppShell() {
     <Route path="/authority/manage" element={<Protected role="authority"><AuthorityManage /></Protected>} />
     <Route path="/admin" element={<Protected role="admin"><AdminDashboard /></Protected>} />
     <Route path="/admin/manage" element={<Protected role="admin"><AuthorityManage /></Protected>} />
+    <Route path="/admin/trash" element={<Protected role="admin"><AdminTrash /></Protected>} />
     <Route path="/admin/users" element={<Protected role="admin"><ManageAuthorities /></Protected>} />
     <Route path="*" element={<RootRedirect />} />
   </Routes></BrowserRouter></AuthProvider>

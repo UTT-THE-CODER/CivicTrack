@@ -17,9 +17,12 @@ CREATE TABLE IF NOT EXISTS issues (
   longitude DECIMAL(10,7) NOT NULL,
   address VARCHAR(255),
   status ENUM('Submitted','Under Review','In Progress','Resolved') NOT NULL DEFAULT 'Submitted',
+  deleted_at DATETIME NULL,
+  deleted_by INT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (deleted_by) REFERENCES users(id) ON DELETE SET NULL,
   INDEX (status), INDEX (category), INDEX (created_at)
 );
 CREATE TABLE IF NOT EXISTS issue_updates (
