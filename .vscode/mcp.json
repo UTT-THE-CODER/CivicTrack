@@ -1,0 +1,8 @@
+{
+  "servers": {
+    "devfolio": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://mcp.devfolio.co/mcp"]
+    }
+  }
+}
