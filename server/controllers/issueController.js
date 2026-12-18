@@ -1,6 +1,6 @@
 import pool from '../config/db.js';
 import { HttpError } from '../middleware/error.js';
-import { removeUploadedImage, validateUploadedImage } from '../middleware/upload.js';
+import { removeCloudinaryImage, uploadIssueImageToCloudinary } from '../middleware/upload.js';
 
 const categories = new Set(['pothole', 'garbage', 'streetlight', 'water_leakage', 'drainage', 'other']);
 const statuses = ['Submitted', 'Under Review', 'In Progress', 'Resolved'];
@@ -43,7 +43,6 @@ export async function listIssues(req, res) {
 
 export async function createIssue(req, res) {
   const failValidation = (message) => {
-    removeUploadedImage(req.file);
     throw new HttpError(400, message);
   };
   const title = str(req.body?.title);
@@ -57,15 +56,19 @@ export async function createIssue(req, res) {
   if (!categories.has(category)) failValidation('Invalid category');
   if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) failValidation('Valid latitude is required');
   if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) failValidation('Valid longitude is required');
+  let uploadedImage = null;
   try {
-    await validateUploadedImage(req.file);
+    uploadedImage = await uploadIssueImageToCloudinary(req.file);
   } catch (error) {
     throw error;
   }
-  const imageUrl = req.file ? `/uploads/${req.file.filename}` : null;
-  const connection = await pool.getConnection();
+  const imageUrl = uploadedImage?.secureUrl || null;
+  let connection = null;
+  let transactionStarted = false;
   try {
+    connection = await pool.getConnection();
     await connection.beginTransaction();
+    transactionStarted = true;
     const [result] = await connection.execute(
       `INSERT INTO issues (user_id,title,description,category,image_url,latitude,longitude,address)
        VALUES (?,?,?,?,?,?,?,?)`,
@@ -77,13 +80,16 @@ export async function createIssue(req, res) {
       [result.insertId]
     );
     await connection.commit();
+    transactionStarted = false;
     res.status(201).json({ id: result.insertId });
   } catch (error) {
-    await connection.rollback();
-    removeUploadedImage(req.file);
+    if (connection && transactionStarted) {
+      await connection.rollback();
+    }
+    if (uploadedImage?.publicId) await removeCloudinaryImage(uploadedImage.publicId);
     throw error;
   } finally {
-    connection.release();
+    if (connection) connection.release();
   }
 }
 

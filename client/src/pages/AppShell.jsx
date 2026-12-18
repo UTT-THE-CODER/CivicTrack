@@ -19,6 +19,13 @@ const statusStyle = {
 }
 const markerIcon = L.divIcon({ className: '', html: '<div style="width:22px;height:22px;border-radius:50% 50% 50% 0;background:#16a34a;border:3px solid white;transform:rotate(-45deg);box-shadow:0 2px 8px #64748b"></div>', iconSize: [22, 22], iconAnchor: [11, 22] })
 
+function getIssueImageUrl(imageUrl) {
+  if (!imageUrl) return null
+  if (/^https?:\/\//i.test(imageUrl)) return imageUrl
+  if (imageUrl.startsWith('/uploads') && SERVER_URL) return `${SERVER_URL}${imageUrl}`
+  return imageUrl
+}
+
 function AuthProvider({ children }) {
   const [user, setUser] = useState(() => {
     try { return JSON.parse(localStorage.getItem('civictrack_user')) } catch { return null }
@@ -123,7 +130,7 @@ function AuthPage({ register = false }) {
 function IssueCard({ issue, onVote }) {
   const navigate = useNavigate()
   const { user } = useAuth()
-  const image = issue.image_url ? `${SERVER_URL}${issue.image_url}` : null
+  const image = getIssueImageUrl(issue.image_url)
   return (
     <article className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:border-white/10 dark:bg-[#17211c]">
       {image && <button onClick={() => navigate(`/issues/${issue.id}`)} className="block h-44 w-full overflow-hidden"><img src={image} alt="" className="h-full w-full object-cover transition-transform hover:scale-[1.02]" /></button>}
@@ -312,7 +319,7 @@ function IssueDetails() {
     setVoteError('')
     try { await api.post(`/issues/${id}/vote`); load() } catch (requestError) { setVoteError(requestError.response?.data?.message || 'Unable to update upvote') }
   }
-  const image = issue.image_url ? `${SERVER_URL}${issue.image_url}` : null
+  const image = getIssueImageUrl(issue.image_url)
   return <Shell><PageTitle title={issue.title} subtitle={`Submitted ${new Date(issue.created_at).toLocaleString()} by ${issue.reporter_name}`} /><div className="grid gap-6 lg:grid-cols-[1.25fr_.75fr]"><div className="space-y-5"><div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-[#17211c]">{image && <img src={image} alt="" className="max-h-[380px] w-full object-cover" />}<div className="p-5 sm:p-6">{voteError && <div className="mb-4 flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"><AlertCircle size={17} />{voteError}</div>}<div className="mb-4 flex items-center justify-between"><StatusBadge status={issue.status} />{user?.role === 'citizen' && <button onClick={vote} className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold ${issue.has_voted ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 dark:bg-white/5'}`}><ThumbsUp size={16} />{issue.vote_count || 0} votes</button>}</div><p className="leading-7 text-slate-600 dark:text-slate-300">{issue.description}</p><p className="mt-5 flex items-center gap-2 text-sm text-slate-500"><MapPin size={16} />{issue.address || 'Coordinates available on map'}</p></div></div><div className="rounded-2xl border border-slate-200/80 bg-white p-5 dark:border-white/10 dark:bg-[#17211c]"><h2 className="mb-5 font-bold">Status history</h2><div className="space-y-4">{history.map((item, index) => <div key={`${item.created_at}-${index}`} className="flex gap-3"><span className="mt-1 h-3 w-3 shrink-0 rounded-full bg-emerald-500" /><div><p className="text-sm font-bold"><span className="text-slate-500">{item.old_status}</span> → {item.new_status}</p><p className="mt-1 text-xs text-slate-500">{item.updated_by || 'System'} · {item.remarks || 'Status updated'} · {new Date(item.created_at).toLocaleString()}</p></div></div>)}</div></div></div><aside className="space-y-5"><div className="h-[300px] overflow-hidden rounded-2xl border border-slate-200/80 dark:border-white/10"><IssueMap position={{ lat: Number(issue.latitude), lng: Number(issue.longitude) }} /></div>{user?.role === 'authority' && <form onSubmit={update} className="rounded-2xl border border-slate-200/80 bg-white p-5 dark:border-white/10 dark:bg-[#17211c]"><h2 className="mb-4 font-bold">Update status</h2><label className="block text-sm font-semibold">Status<select value={status} onChange={(e) => setStatus(e.target.value)} className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 dark:border-white/10 dark:bg-[#17211c]">{statuses.map((value) => <option key={value}>{value}</option>)}</select></label><label className="mt-4 block text-sm font-semibold">Remarks<textarea value={remarks} onChange={(e) => setRemarks(e.target.value)} rows={4} className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2 dark:border-white/10 dark:bg-white/5" /></label><button className="mt-4 h-11 w-full rounded-xl bg-emerald-600 font-bold text-white">Save update</button></form>}</aside></div>{message && <div className="fixed bottom-5 right-5 z-[9999] rounded-xl bg-[#17372b] px-4 py-3 text-sm font-semibold text-white">{message}</div>}</Shell>
 }
 
