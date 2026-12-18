@@ -8,8 +8,8 @@ if (!ADMIN_EMAIL || !ADMIN_PASSWORD || ADMIN_PASSWORD.length < 8) {
 const email = ADMIN_EMAIL.trim().toLowerCase();
 const passwordHash = await bcrypt.hash(ADMIN_PASSWORD, 12);
 const [r] = await pool.execute(
-  `INSERT INTO users (name,email,password,role) VALUES (?,?,?, 'authority')
-   ON DUPLICATE KEY UPDATE name=VALUES(name), password=VALUES(password), role='authority'`,
+  `INSERT INTO users (name,email,password,role) VALUES (?,?,?, 'admin')
+   ON DUPLICATE KEY UPDATE name=VALUES(name), password=VALUES(password), role='admin'`,
   [ADMIN_NAME, email, passwordHash]);
-console.log(r.affectedRows ? 'Authority account created or updated' : 'Authority account unchanged');
+console.log(r.affectedRows ? 'Admin account created or updated' : 'Admin account unchanged');
 await pool.end();

@@ -3,7 +3,7 @@ CREATE TABLE IF NOT EXISTS users (
   name VARCHAR(100) NOT NULL,
   email VARCHAR(190) NOT NULL UNIQUE,
   password VARCHAR(100) NOT NULL,
-  role ENUM('citizen','authority') NOT NULL DEFAULT 'citizen',
+  role ENUM('citizen','authority','admin') NOT NULL DEFAULT 'citizen',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS issues (

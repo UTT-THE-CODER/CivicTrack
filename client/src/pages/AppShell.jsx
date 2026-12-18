@@ -66,10 +66,24 @@ function StatusBadge({ status }) {
   return <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyle[status] || statusStyle.Submitted}`}>{status}</span>
 }
 
+function RoleBadge({ role }) {
+  const styles = {
+    citizen: 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300',
+    authority: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
+    admin: 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300',
+  }
+  return <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${styles[role] || styles.citizen}`}>{role}</span>
+}
+
 function Protected({ children, role }) {
   const { user } = useAuth()
   if (!user) return <Navigate to="/login" replace />
-  if (role && user.role !== role) return <Navigate to={user.role === 'authority' ? '/authority' : '/dashboard'} replace />
+  if (role) {
+    const allowedRoles = Array.isArray(role) ? role : [role]
+    if (!allowedRoles.includes(user.role)) {
+      return <Navigate to={user.role === 'admin' ? '/admin' : user.role === 'authority' ? '/authority' : '/dashboard'} replace />
+    }
+  }
   return children
 }
 
@@ -83,9 +97,12 @@ function Shell({ children }) {
     localStorage.setItem('theme', dark ? 'dark' : 'light')
   }, [dark])
   const authority = user?.role === 'authority'
-  const links = authority
-    ? [['/authority', LayoutDashboard, 'Overview'], ['/authority/manage', ClipboardList, 'Manage Issues']]
-    : [['/dashboard', LayoutDashboard, 'Dashboard'], ['/explore', Search, 'Explore Issues'], ['/report', Plus, 'Report Issue'], ['/my-reports', ClipboardList, 'My Reports']]
+  const admin = user?.role === 'admin'
+  const links = admin
+    ? [['/admin', LayoutDashboard, 'Overview'], ['/admin/manage', ClipboardList, 'Manage Issues'], ['/admin/users', UserRound, 'Manage Authorities']]
+    : authority
+      ? [['/authority', LayoutDashboard, 'Overview'], ['/authority/manage', ClipboardList, 'Manage Issues']]
+      : [['/dashboard', LayoutDashboard, 'Dashboard'], ['/explore', Search, 'Explore Issues'], ['/report', Plus, 'Report Issue'], ['/my-reports', ClipboardList, 'My Reports']]
   return (
     <div className="min-h-screen bg-[#f4f7f5] dark:bg-[#101713]">
       {open && <button className="fixed inset-0 z-40 bg-black/40 lg:hidden" onClick={() => setOpen(false)} aria-label="Close menu" />}
@@ -110,7 +127,7 @@ function AuthPage({ register = false }) {
   const [form, setForm] = useState({ name: '', email: '', password: '' })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  if (user) return <Navigate to={user.role === 'authority' ? '/authority' : '/dashboard'} replace />
+  if (user) return <Navigate to={user.role === 'admin' ? '/admin' : user.role === 'authority' ? '/authority' : '/dashboard'} replace />
   const submit = async (event) => {
     event.preventDefault(); setBusy(true); setError('')
     try {
@@ -118,7 +135,9 @@ function AuthPage({ register = false }) {
       login(data)
       const destination = sessionStorage.getItem('civictrack_return_to')
       sessionStorage.removeItem('civictrack_return_to')
-      navigate(destination && destination !== '/login' ? destination : (data.user.role === 'authority' ? '/authority' : '/dashboard'))
+      navigate(destination && destination !== '/login'
+        ? destination
+        : (data.user.role === 'admin' ? '/admin' : data.user.role === 'authority' ? '/authority' : '/dashboard'))
     } catch (err) { setError(err.response?.data?.message || 'Unable to continue') } finally { setBusy(false) }
   }
   return <div className="grid min-h-screen lg:grid-cols-[1fr_480px]">
@@ -320,7 +339,7 @@ function IssueDetails() {
     try { await api.post(`/issues/${id}/vote`); load() } catch (requestError) { setVoteError(requestError.response?.data?.message || 'Unable to update upvote') }
   }
   const image = getIssueImageUrl(issue.image_url)
-  return <Shell><PageTitle title={issue.title} subtitle={`Submitted ${new Date(issue.created_at).toLocaleString()} by ${issue.reporter_name}`} /><div className="grid gap-6 lg:grid-cols-[1.25fr_.75fr]"><div className="space-y-5"><div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-[#17211c]">{image && <img src={image} alt="" className="max-h-[380px] w-full object-cover" />}<div className="p-5 sm:p-6">{voteError && <div className="mb-4 flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"><AlertCircle size={17} />{voteError}</div>}<div className="mb-4 flex items-center justify-between"><StatusBadge status={issue.status} />{user?.role === 'citizen' && <button onClick={vote} className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold ${issue.has_voted ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 dark:bg-white/5'}`}><ThumbsUp size={16} />{issue.vote_count || 0} votes</button>}</div><p className="leading-7 text-slate-600 dark:text-slate-300">{issue.description}</p><p className="mt-5 flex items-center gap-2 text-sm text-slate-500"><MapPin size={16} />{issue.address || 'Coordinates available on map'}</p></div></div><div className="rounded-2xl border border-slate-200/80 bg-white p-5 dark:border-white/10 dark:bg-[#17211c]"><h2 className="mb-5 font-bold">Status history</h2><div className="space-y-4">{history.map((item, index) => <div key={`${item.created_at}-${index}`} className="flex gap-3"><span className="mt-1 h-3 w-3 shrink-0 rounded-full bg-emerald-500" /><div><p className="text-sm font-bold"><span className="text-slate-500">{item.old_status}</span> → {item.new_status}</p><p className="mt-1 text-xs text-slate-500">{item.updated_by || 'System'} · {item.remarks || 'Status updated'} · {new Date(item.created_at).toLocaleString()}</p></div></div>)}</div></div></div><aside className="space-y-5"><div className="h-[300px] overflow-hidden rounded-2xl border border-slate-200/80 dark:border-white/10"><IssueMap position={{ lat: Number(issue.latitude), lng: Number(issue.longitude) }} /></div>{user?.role === 'authority' && <form onSubmit={update} className="rounded-2xl border border-slate-200/80 bg-white p-5 dark:border-white/10 dark:bg-[#17211c]"><h2 className="mb-4 font-bold">Update status</h2><label className="block text-sm font-semibold">Status<select value={status} onChange={(e) => setStatus(e.target.value)} className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 dark:border-white/10 dark:bg-[#17211c]">{statuses.map((value) => <option key={value}>{value}</option>)}</select></label><label className="mt-4 block text-sm font-semibold">Remarks<textarea value={remarks} onChange={(e) => setRemarks(e.target.value)} rows={4} className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2 dark:border-white/10 dark:bg-white/5" /></label><button className="mt-4 h-11 w-full rounded-xl bg-emerald-600 font-bold text-white">Save update</button></form>}</aside></div>{message && <div className="fixed bottom-5 right-5 z-[9999] rounded-xl bg-[#17372b] px-4 py-3 text-sm font-semibold text-white">{message}</div>}</Shell>
+  return <Shell><PageTitle title={issue.title} subtitle={`Submitted ${new Date(issue.created_at).toLocaleString()} by ${issue.reporter_name}`} /><div className="grid gap-6 lg:grid-cols-[1.25fr_.75fr]"><div className="space-y-5"><div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-[#17211c]">{image && <img src={image} alt="" className="max-h-[380px] w-full object-cover" />}<div className="p-5 sm:p-6">{voteError && <div className="mb-4 flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"><AlertCircle size={17} />{voteError}</div>}<div className="mb-4 flex items-center justify-between"><StatusBadge status={issue.status} />{user?.role === 'citizen' && <button onClick={vote} className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold ${issue.has_voted ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 dark:bg-white/5'}`}><ThumbsUp size={16} />{issue.vote_count || 0} votes</button>}</div><p className="leading-7 text-slate-600 dark:text-slate-300">{issue.description}</p><p className="mt-5 flex items-center gap-2 text-sm text-slate-500"><MapPin size={16} />{issue.address || 'Coordinates available on map'}</p></div></div><div className="rounded-2xl border border-slate-200/80 bg-white p-5 dark:border-white/10 dark:bg-[#17211c]"><h2 className="mb-5 font-bold">Status history</h2><div className="space-y-4">{history.map((item, index) => <div key={`${item.created_at}-${index}`} className="flex gap-3"><span className="mt-1 h-3 w-3 shrink-0 rounded-full bg-emerald-500" /><div><p className="text-sm font-bold"><span className="text-slate-500">{item.old_status}</span> → {item.new_status}</p><p className="mt-1 text-xs text-slate-500">{item.updated_by || 'System'} · {item.remarks || 'Status updated'} · {new Date(item.created_at).toLocaleString()}</p></div></div>)}</div></div></div><aside className="space-y-5"><div className="h-[300px] overflow-hidden rounded-2xl border border-slate-200/80 dark:border-white/10"><IssueMap position={{ lat: Number(issue.latitude), lng: Number(issue.longitude) }} /></div>{['authority', 'admin'].includes(user?.role) && <form onSubmit={update} className="rounded-2xl border border-slate-200/80 bg-white p-5 dark:border-white/10 dark:bg-[#17211c]"><h2 className="mb-4 font-bold">Update status</h2><label className="block text-sm font-semibold">Status<select value={status} onChange={(e) => setStatus(e.target.value)} className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 dark:border-white/10 dark:bg-[#17211c]">{statuses.map((value) => <option key={value}>{value}</option>)}</select></label><label className="mt-4 block text-sm font-semibold">Remarks<textarea value={remarks} onChange={(e) => setRemarks(e.target.value)} rows={4} className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2 dark:border-white/10 dark:bg-white/5" /></label><button className="mt-4 h-11 w-full rounded-xl bg-emerald-600 font-bold text-white">Save update</button></form>}</aside></div>{message && <div className="fixed bottom-5 right-5 z-[9999] rounded-xl bg-[#17372b] px-4 py-3 text-sm font-semibold text-white">{message}</div>}</Shell>
 }
 
 function AuthorityDashboard() {
@@ -361,11 +380,71 @@ function AuthorityManage() {
   return <Shell><PageTitle title="Manage issues" subtitle="Filter and update civic reports" /><div className="mb-5 flex flex-col gap-3 sm:flex-row"><select value={status} onChange={(e) => setStatus(e.target.value)} className="h-11 rounded-xl border border-slate-200 bg-white px-3 dark:border-white/10 dark:bg-[#17211c]"><option value="">All statuses</option>{statuses.map((value) => <option key={value}>{value}</option>)}</select><select value={category} onChange={(e) => setCategory(e.target.value)} className="h-11 rounded-xl border border-slate-200 bg-white px-3 dark:border-white/10 dark:bg-[#17211c]"><option value="">All categories</option>{categories.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>{loading ? <Loading /> : error ? <ErrorState message={error} retry={load} /> : <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-[#17211c]"><div className="divide-y divide-slate-100 dark:divide-white/10">{issues.map((issue) => <NavLink key={issue.id} to={`/issues/${issue.id}`} className="flex items-center justify-between gap-4 p-5"><div><p className="font-bold">{issue.title}</p><p className="mt-1 text-xs text-slate-500">{issue.address || 'Location provided'} · {issue.vote_count || 0} votes</p></div><StatusBadge status={issue.status} /></NavLink>)}{issues.length === 0 && <Empty text="No issues match these filters." />}</div></div>}</Shell>
 }
 
+function AdminDashboard() {
+  const [data, setData] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const load = async () => {
+    setLoading(true)
+    setError('')
+    try { const response = await api.get('/admin/dashboard'); setData(response.data) } catch (requestError) { setError(requestError.response?.data?.message || 'Unable to load admin dashboard') } finally { setLoading(false) }
+  }
+  useEffect(() => { load() }, [])
+  if (loading) return <Shell><Loading /></Shell>
+  if (error) return <Shell><ErrorState message={error} retry={load} /></Shell>
+  if (!data) return <Shell><Empty text="No dashboard data is available." /></Shell>
+  const stats = data.stats
+  return <Shell><PageTitle title="Admin dashboard" subtitle="Manage civic complaints and authority access" /><div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">{[
+    ['Total complaints', stats.total, 'emerald'], ['New submissions', stats.submitted, 'sky'], ['Under review', stats.under_review, 'amber'],
+    ['In progress', stats.in_progress, 'violet'], ['Resolved', stats.resolved, 'emerald'], ['Requires attention', stats.attention, 'amber'],
+  ].map(([label, value, accent]) => <StatCard key={label} label={label} value={value} accent={accent} />)}</div><div className="mt-7 flex flex-wrap gap-3"><NavLink to="/admin/manage" className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white">Manage Issues</NavLink><NavLink to="/admin/users" className="rounded-xl border border-emerald-600 px-4 py-2.5 text-sm font-bold text-emerald-700">Manage Authorities</NavLink></div></Shell>
+}
+
+function ManageAuthorities() {
+  const { user } = useAuth()
+  const [users, setUsers] = useState([])
+  const [search, setSearch] = useState('')
+  const [role, setRole] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const load = async () => {
+    setLoading(true)
+    setError('')
+    const params = new URLSearchParams()
+    if (search.trim()) params.set('search', search.trim())
+    if (role) params.set('role', role)
+    try { const { data } = await api.get(`/admin/users?${params}`); setUsers(data.users) } catch (requestError) { setError(requestError.response?.data?.message || 'Unable to load users') } finally { setLoading(false) }
+  }
+  useEffect(() => { load() }, [role])
+  useEffect(() => { const timer = setTimeout(load, 300); return () => clearTimeout(timer) }, [search])
+  const changeRole = async (target, nextRole) => {
+    const action = nextRole === 'authority' ? 'promote this user to authority' : 'revoke authority from this user'
+    if (!window.confirm(`Are you sure you want to ${action}?`)) return
+    setError('')
+    setMessage('')
+    try {
+      const response = await api.patch(`/admin/users/${target.id}/role`, { role: nextRole })
+      setMessage(response.data.role === 'authority' ? 'User promoted to authority' : 'Authority access revoked')
+      load()
+    } catch (requestError) { setError(requestError.response?.data?.message || 'Unable to change user role') }
+  }
+  return <Shell><PageTitle title="Manage Authorities" subtitle="Promote citizens and revoke authority access" /><div className="mb-5 flex flex-col gap-3 sm:flex-row"><label className="relative flex-1"><Search className="absolute left-3 top-3 text-slate-400" size={18} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name or email..." className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 outline-none dark:border-white/10 dark:bg-[#17211c]" /></label><select value={role} onChange={(e) => setRole(e.target.value)} className="h-11 rounded-xl border border-slate-200 bg-white px-3 dark:border-white/10 dark:bg-[#17211c]"><option value="">All roles</option><option value="citizen">Citizen</option><option value="authority">Authority</option><option value="admin">Admin</option></select></div>{message && <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-semibold text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/30">{message}</div>}{loading ? <Loading /> : error ? <ErrorState message={error} retry={load} /> : <div className="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-[#17211c]"><table className="w-full min-w-[700px] text-left"><thead className="border-b border-slate-100 text-xs uppercase text-slate-500 dark:border-white/10"><tr><th className="px-5 py-4">Name</th><th className="px-5 py-4">Email</th><th className="px-5 py-4">Role</th><th className="px-5 py-4">Registered</th><th className="px-5 py-4 text-right">Action</th></tr></thead><tbody className="divide-y divide-slate-100 dark:divide-white/10">{users.map((target) => <tr key={target.id}><td className="px-5 py-4 font-semibold">{target.name}</td><td className="px-5 py-4 text-sm text-slate-500">{target.email}</td><td className="px-5 py-4"><RoleBadge role={target.role} /></td><td className="px-5 py-4 text-sm text-slate-500">{new Date(target.created_at).toLocaleDateString()}</td><td className="px-5 py-4 text-right">{target.role !== 'admin' && target.id !== user.id && (target.role === 'citizen' ? <button onClick={() => changeRole(target, 'authority')} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white">Promote to Authority</button> : <button onClick={() => changeRole(target, 'citizen')} className="rounded-lg border border-red-300 px-3 py-2 text-xs font-bold text-red-700">Revoke Authority</button>)}</td></tr>)}</tbody></table>{users.length === 0 && <Empty text="No users match these filters." />}</div>}</Shell>
+}
+
+function RootRedirect() {
+  const { user } = useAuth()
+  if (!user) return <Navigate to="/login" replace />
+  if (user.role === 'admin') return <Navigate to="/admin" replace />
+  if (user.role === 'authority') return <Navigate to="/authority" replace />
+  return <Navigate to="/dashboard" replace />
+}
+
 export default function AppShell() {
   return <AuthProvider><BrowserRouter><UnauthorizedRedirect /><Routes>
     <Route path="/login" element={<AuthPage />} />
     <Route path="/register" element={<AuthPage register />} />
-    <Route path="/" element={<Protected><Navigate to="/dashboard" replace /></Protected>} />
+    <Route path="/" element={<RootRedirect />} />
     <Route path="/dashboard" element={<Protected role="citizen"><Dashboard /></Protected>} />
     <Route path="/explore" element={<Protected><IssuesPage /></Protected>} />
     <Route path="/report" element={<Protected role="citizen"><ReportIssue /></Protected>} />
@@ -373,6 +452,9 @@ export default function AppShell() {
     <Route path="/issues/:id" element={<Protected><IssueDetails /></Protected>} />
     <Route path="/authority" element={<Protected role="authority"><AuthorityDashboard /></Protected>} />
     <Route path="/authority/manage" element={<Protected role="authority"><AuthorityManage /></Protected>} />
-    <Route path="*" element={<Navigate to="/dashboard" replace />} />
+    <Route path="/admin" element={<Protected role="admin"><AdminDashboard /></Protected>} />
+    <Route path="/admin/manage" element={<Protected role="admin"><AuthorityManage /></Protected>} />
+    <Route path="/admin/users" element={<Protected role="admin"><ManageAuthorities /></Protected>} />
+    <Route path="*" element={<RootRedirect />} />
   </Routes></BrowserRouter></AuthProvider>
 }

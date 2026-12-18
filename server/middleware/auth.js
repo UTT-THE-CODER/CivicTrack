@@ -23,6 +23,9 @@ export async function requireAuth(req, res, next) {
 export const requireRole = (role) => (req, res, next) =>
   req.user.role === role ? next() : res.status(403).json({ message: 'Access denied' });
 
+export const requireAnyRole = (...roles) => (req, res, next) =>
+  roles.includes(req.user.role) ? next() : res.status(403).json({ message: 'Access denied' });
+
 export async function optionalAuth(req, _res, next) {
   const [scheme, token] = (req.headers.authorization || '').split(' ');
   if (scheme !== 'Bearer' || !token) return next();
