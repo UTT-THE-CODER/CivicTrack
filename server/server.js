@@ -10,16 +10,29 @@ const app = express();
 const allowedOrigins = (process.env.CLIENT_URL || '')
   .split(',')
   .map((origin) => origin.trim())
+  .map((origin) => origin.replace(/\/$/, ''))
   .filter(Boolean);
-app.use(cors({
-  origin: (origin, callback) => {
-    if (!origin || allowedOrigins.length === 0 || allowedOrigins.includes(origin)) {
-      callback(null, true);
-    } else {
-      callback(new Error('Origin is not allowed'));
-    }
-  },
-}));
+app.use((req, res, next) => {
+  const origin = req.get('origin');
+  const forwardedProto = req.get('x-forwarded-proto');
+  const protocol = (forwardedProto ? forwardedProto.split(',')[0].trim() : req.protocol);
+  const host = req.get('x-forwarded-host')?.split(',')[0].trim() || req.get('host');
+  const normalizedOrigin = origin?.replace(/\/$/, '');
+  const sameOrigin = normalizedOrigin && host
+    ? normalizedOrigin === `${protocol}://${host}`
+    : false;
+  const allowed = !origin || allowedOrigins.length === 0
+    || allowedOrigins.includes(normalizedOrigin)
+    || sameOrigin;
+
+  cors({
+    origin: allowed ? (origin ? origin : false) : (origin, callback) => {
+      const error = new Error('Origin is not allowed');
+      error.status = 403;
+      callback(error);
+    },
+  })(req, res, next);
+});
 app.use(express.json({ limit: '20kb' }));
 app.use('/api', routes);
 app.use((req, res) => res.status(404).json({ message: 'Not found' }));

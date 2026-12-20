@@ -3,7 +3,7 @@ import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation, useNaviga
 import { MapContainer, Marker, Popup, TileLayer, useMap, useMapEvents } from 'react-leaflet'
 import L from 'leaflet'
 import { AlertCircle, Bell, ChevronRight, ClipboardList, LayoutDashboard, LogOut, MapPin, Menu, Moon, Plus, Search, Sun, ThumbsUp, UserRound, X } from 'lucide-react'
-import { api, SERVER_URL } from '../api'
+import { api, getApiErrorMessage, SERVER_URL } from '../api'
 
 const AuthContext = createContext(null)
 const categories = [
@@ -138,7 +138,7 @@ function AuthPage({ register = false }) {
       navigate(destination && destination !== '/login'
         ? destination
         : (data.user.role === 'admin' ? '/admin' : data.user.role === 'authority' ? '/authority' : '/dashboard'))
-    } catch (err) { setError(err.response?.data?.message || 'Unable to continue') } finally { setBusy(false) }
+    } catch (err) { setError(getApiErrorMessage(err, 'Unable to sign in')) } finally { setBusy(false) }
   }
   return <div className="grid min-h-screen lg:grid-cols-[1fr_480px]">
     <div className="hidden flex-col justify-between bg-[#17372b] p-12 text-white lg:flex"><NavLink to="/" className="flex items-center gap-3 text-xl font-bold"><span className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-400 text-[#17372b]"><MapPin /></span>CivicTrack</NavLink><div><p className="mb-4 text-sm font-bold uppercase tracking-[0.25em] text-emerald-300">Community action</p><h1 className="text-5xl font-bold leading-tight">Report an issue.<br />Track its progress.<br /><span className="text-emerald-300">Improve your neighbourhood.</span></h1></div><p className="text-sm text-emerald-100/60">Transparent reporting for stronger communities.</p></div>

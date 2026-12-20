@@ -1,0 +1,16 @@
+{
+	"mcpServers": {
+		"devfolio": {
+			"type": "stdio",
+			"command": "npx",
+			"args": [
+				"-y",
+				"mcp-remote",
+				"https://mcp.devfolio.co/mcp"
+			],
+			"tools": [
+				"*"
+			]
+		}
+	}
+}
